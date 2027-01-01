@@ -8,10 +8,27 @@ const lessons = require("./learn/patterns");
 const javaCode = require("./learn/java");
 const { judge, parseCases, starterCode, languages, expectedOutput } = require("./judge");
 
+const { createLogin } = require("./login");
+
 const PORT = Number(process.env.PORT) || 4545;
 const PUBLIC = path.join(__dirname, "public");
 const MIME = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript" };
-const ALLOWED_HOSTS = [`localhost:${PORT}`, `127.0.0.1:${PORT}`];
+// ONLINE is set in the Dockerfile. Then everything needs a login, and the address is the public one.
+const ONLINE = Boolean(process.env.ONLINE);
+const PUBLIC_HOST = process.env.APP_HOST || process.env.RENDER_EXTERNAL_HOSTNAME;
+const ALLOWED_HOSTS = ONLINE ? [PUBLIC_HOST] : [`localhost:${PORT}`, `127.0.0.1:${PORT}`];
+const ALLOWED_ORIGINS = ALLOWED_HOSTS.map((h) => `${ONLINE && !/^localhost(:|$)/.test(h) ? "https" : "http"}://${h}`);
+
+let login = null;
+if (ONLINE) {
+  try {
+    if (!PUBLIC_HOST) throw new Error("Set the environment variable APP_HOST to the public address, such as example.com.");
+    login = createLogin(process.env.APP_PASSWORD);
+  } catch (e) {
+    console.error(e.message);
+    process.exit(1);
+  }
+}
 
 const byId = new Map(problems.map((p) => [p.id, p]));
 
@@ -95,12 +112,12 @@ function guide(p) {
   };
 }
 
-function readBody(req) {
+function readBody(req, limit = 2e6) {
   return new Promise((resolve, reject) => {
     let body = "";
     req.on("data", (d) => {
       body += d;
-      if (body.length > 2e6) {
+      if (body.length > limit) {
         reject(new Error("Request is too large"));
         req.destroy();
       }
@@ -118,6 +135,7 @@ function readBody(req) {
 
 const routes = {
   "/api/catalog": () => ({
+    online: ONLINE,
     patterns, topics,
     questions: problems.map(({ id, number, title, difficulty, patterns, topics, lists }) => ({ id, number, title, difficulty, patterns, topics, lists })),
   }),
@@ -157,17 +175,36 @@ function lookup(id, language, code) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const send = (status, type, body) => {
-    res.writeHead(status, { "Content-Type": `${type}; charset=utf-8`, "Cache-Control": "no-store" });
+  const send = (status, type, body, headers = {}) => {
+    res.writeHead(status, {
+      "Content-Type": `${type}; charset=utf-8`, "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff", ...(ONLINE && { "X-Frame-Options": "DENY" }), ...headers,
+    });
     res.end(body);
   };
+  // For the host's health check, which may use an internal address.
+  if (ONLINE && req.url === "/healthz") return send(200, "text/plain", "ok");
   // This server executes code, so only its own pages may call it. Checking Host blocks DNS
   // rebinding; checking Origin blocks requests sent by other websites.
   const origin = req.headers.origin;
-  if (!ALLOWED_HOSTS.includes(req.headers.host) || (origin && !ALLOWED_HOSTS.some((h) => origin === `http://${h}`))) {
+  if (!ALLOWED_HOSTS.includes(req.headers.host) || (origin && !ALLOWED_ORIGINS.includes(origin))) {
     return send(403, "text/plain", "Forbidden");
   }
   const url = new URL(req.url, `http://localhost:${PORT}`).pathname;
+
+  if (ONLINE && !login.isLoggedIn(req)) {
+    if (url === "/api/login" && req.method === "POST") {
+      try {
+        const result = login.attempt((await readBody(req, 2000)).password);
+        return send(result.status, "application/json", JSON.stringify({ error: result.error }), result.cookie && { "Set-Cookie": result.cookie });
+      } catch (e) {
+        return send(400, "application/json", JSON.stringify({ error: e.message }));
+      }
+    }
+    if (url.startsWith("/api/")) return send(401, "application/json", '{"error":"Please log in again."}');
+    if (url !== "/style.css") return sendFile("login.html");
+  }
+  if (ONLINE && url === "/api/logout" && req.method === "POST") return send(200, "application/json", "{}", { "Set-Cookie": login.logoutCookie });
 
   if (url.startsWith("/api/")) {
     const route = Object.hasOwn(routes, url) && routes[url];
@@ -181,15 +218,19 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const file = path.join(PUBLIC, url === "/" ? "index.html" : url);
-  if (!file.startsWith(PUBLIC + path.sep)) return send(403, "text/plain", "Forbidden");
-  fs.readFile(file, (err, data) => {
-    if (err) return send(404, "text/plain", "Not found");
-    send(200, MIME[path.extname(file)] || "application/octet-stream", data);
-  });
+  sendFile(url === "/" ? "index.html" : url);
+
+  function sendFile(name) {
+    const file = path.join(PUBLIC, name);
+    if (!file.startsWith(PUBLIC + path.sep)) return send(403, "text/plain", "Forbidden");
+    fs.readFile(file, (err, data) => {
+      if (err) return send(404, "text/plain", "Not found");
+      send(200, MIME[path.extname(file)] || "application/octet-stream", data);
+    });
+  }
 });
 
-const address = `http://localhost:${PORT}`;
+const address = ONLINE ? ALLOWED_ORIGINS[0] : `http://localhost:${PORT}`;
 const openBrowser = () => {
   if (process.argv.includes("--open") && process.platform === "win32") spawn("explorer.exe", [address], { stdio: "ignore" });
 };
@@ -199,7 +240,7 @@ server.on("error", (e) => {
   console.log("Otherwise set the PORT environment variable to a free port and start again.");
   process.exitCode = 1;
 });
-server.listen(PORT, "127.0.0.1", () => {
+server.listen(PORT, ONLINE ? "0.0.0.0" : "127.0.0.1", () => {
   console.log(`Mock DSA round: ${address}`);
   console.log(`Languages: ${languages.map((l) => l.name).join(", ")}`);
   console.log("Press Ctrl+C to stop.");

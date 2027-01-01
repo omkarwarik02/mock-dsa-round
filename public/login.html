@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Log in - Mock DSA Round</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  main { max-width: 380px; margin: 0 auto; padding: 18vh 20px 40px; }
+  h1 { margin: 0 0 24px; font-size: 30px; }
+  label { display: block; margin-bottom: 6px; }
+  input { width: 100%; height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 16px; }
+  .btn { width: 100%; min-height: 46px; margin-top: 16px; }
+  .error-text { min-height: 24px; margin: 10px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Mock DSA Round</h1>
+  <form id="form">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required autofocus aria-describedby="error">
+    <p id="error" class="error-text" role="alert"></p>
+    <button id="send" class="btn primary">Log in</button>
+  </form>
+</main>
+<script>
+  const input = document.getElementById("password"), error = document.getElementById("error"), send = document.getElementById("send");
+  document.getElementById("form").onsubmit = async (e) => {
+    e.preventDefault();
+    error.textContent = "";
+    send.disabled = true;
+    try {
+      const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: input.value }) });
+      if (res.ok) return location.reload(); // the same address now shows the app
+      error.textContent = (await res.json()).error;
+      input.select();
+    } catch {
+      error.textContent = "The server is not reachable. Try again in a minute.";
+    }
+    send.disabled = false;
+  };
+</script>
+</body>
+</html>

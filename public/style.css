@@ -263,3 +263,4 @@ pre.code { max-height: none; resize: none; white-space: pre; overflow-wrap: norm
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 .diff.Easy { color: #4ade80; }
+#logout { margin-top: 32px; }

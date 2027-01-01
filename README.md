@@ -42,7 +42,24 @@ Each round takes two questions, the easier one first. Questions you have not see
 
 The problem statements are written for this app. Use the LeetCode link after a round to see the original.
 
+## Online
+
+`Dockerfile` and `render.yaml` run the app on [Render](https://render.com) with Java, Python and JavaScript behind one password.
+
+1. In Render, choose New, then Blueprint, and connect this repository.
+2. Enter a long, random `APP_PASSWORD` (at least 12 characters) that you use nowhere else.
+
+To change the password, edit `APP_PASSWORD` in the service's environment settings. This ends every login.
+
+- Anyone with the password can run programs on that server, including programs that use its internet connection. Share it only with people you trust.
+- Submitted code runs one at a time, as a separate user without access to the password, and with less memory than on your own computer.
+- Rounds and history stay in each browser. They do not move from localhost to the online version.
+- Elsewhere, set `APP_HOST` to the public host name and use HTTPS. To try it locally:
+  `docker build -t mock-dsa-round .`, then
+  `docker run --rm -p 127.0.0.1:8080:10000 -e PORT=10000 -e APP_HOST=localhost:8080 -e APP_PASSWORD=... mock-dsa-round`
+
 ## Files
+
 
 - `problems.js`: joins the question files and holds the lists of patterns, topics and most asked questions.
 - `bank/`: the questions with their testcases and reference solutions. To add one, copy an entry; `bank/util.js` explains the short form.
@@ -51,7 +68,8 @@ The problem statements are written for this app. Use the LeetCode link after a r
 - `languages.js`: starter code and test harnesses for JavaScript, Python and Java.
 - `nodes.js`: linked lists and trees.
 - `server.js`: local web server.
+- `login.js`, `public/login.html`: the login of the online version.
 - `public/`: the interface. The time limit is `LIMIT` in `app.js`.
 - `test.js`, `test-solutions.js`: check every question in every language. Run with `npm test`; the first lines of `test.js` show how to run a part.
 
-Your code runs directly on your computer without a sandbox, so only run code you trust.
+On your own computer, your code runs directly and without a sandbox, so only run code you trust.

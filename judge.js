@@ -6,8 +6,13 @@ const { spawn, spawnSync } = require("child_process");
 const nodes = require("./nodes");
 const { starterCode, specOf, className, JS_HARNESS, PY_HARNESS, javaFiles, javaInput } = require("./languages");
 
-const RUN_LIMIT_MS = 8000; // for the whole test suite, including interpreter start-up
-const COMPILE_LIMIT_MS = 30000;
+// Settings for the online version, see Dockerfile.
+const TIME_FACTOR = Number(process.env.TIME_FACTOR) || 1; // for slow servers
+const MEMORY_MB = Number(process.env.RUN_MEMORY_MB) || 512;
+const RUNNER = Number(process.env.RUNNER_UID) || 0; // submitted code runs as this user (Linux only)
+
+const RUN_LIMIT_MS = 8000 * TIME_FACTOR; // for the whole test suite, including interpreter start-up
+const COMPILE_LIMIT_MS = 30000 * TIME_FACTOR;
 const MAX_STDOUT = 5000;
 const MAX_SHOWN = 1000;
 
@@ -32,7 +37,11 @@ const languages = [
 
 function runProcess(cmd, args, cwd, limit) {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(cmd, args, {
+      cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+      // The environment contains the password, so submitted code gets a clean one.
+      ...(RUNNER && { uid: RUNNER, gid: RUNNER, env: { PATH: process.env.PATH, HOME: "/tmp", LANG: "C.UTF-8" } }),
+    });
     let stderr = "", timedOut = false;
     // Java reports some start-up failures on stdout.
     child.stdout.on("data", (d) => {
@@ -49,6 +58,8 @@ function runProcess(cmd, args, cwd, limit) {
       clearTimeout(timer);
       resolve({ stderr: String(e), timedOut, code: -1 });
     });
+    // A process left running would keep the output open, and "close" would never come.
+    child.on("exit", endLeftovers);
     child.on("close", (code) => {
       clearTimeout(timer);
       resolve({ stderr, timedOut, code });
@@ -56,7 +67,27 @@ function runProcess(cmd, args, cwd, limit) {
   });
 }
 
-async function execute(p, language, code, cases) {
+// With a separate user, runs wait for each other: this saves memory, and everything that a program
+// leaves running can be ended safely.
+const MAX_WAITING = 10;
+let waiting = 0, last = Promise.resolve();
+
+async function execute(...args) {
+  if (!RUNNER) return executeNow(...args);
+  if (waiting >= MAX_WAITING) throw new Error("The server is busy. Try again in a moment.");
+  waiting++;
+  const mine = last.then(() => executeNow(...args));
+  last = mine.catch(() => {}).then(() => {
+    waiting--;
+  });
+  return mine;
+}
+
+const endLeftovers = () => {
+  if (RUNNER) spawnSync("pkill", ["-KILL", "-U", String(RUNNER)]);
+};
+
+async function executeNow(p, language, code, cases) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mock-dsa-"));
   const file = (name, text) => {
     const full = path.join(dir, name);
@@ -65,23 +96,34 @@ async function execute(p, language, code, cases) {
   };
   try {
     const out = file("out.txt", "");
+    // The folder belongs to the server, and the program may only write its results.
+    const giveTo = (uid) => {
+      if (RUNNER) fs.chownSync(dir, uid, uid);
+    };
+    if (RUNNER) {
+      fs.chmodSync(dir, 0o755);
+      fs.chownSync(out, RUNNER, RUNNER);
+    }
     let proc;
     if (language === "java") {
       // The import shares line 1 with the user's code, so reported line numbers stay correct.
       const sources = { [className(p) + ".java"]: "import java.util.*; " + code, ...javaFiles(p) };
       for (const [name, text] of Object.entries(sources)) file(name, text);
-      const c = await runProcess("javac", ["-J-Xmx256m", "-J-XX:TieredStopAtLevel=1", "-encoding", "UTF-8", "-nowarn", ...Object.keys(sources)], dir, COMPILE_LIMIT_MS);
+      giveTo(RUNNER); // for the class files
+      const c = await runProcess("javac", [`-J-Xmx${Math.min(256, MEMORY_MB)}m`, "-J-XX:TieredStopAtLevel=1", "-J-XX:+UseSerialGC", "-proc:none", "-encoding", "UTF-8", "-nowarn", ...Object.keys(sources)], dir, COMPILE_LIMIT_MS);
+      giveTo(0);
       if (c.code !== 0) return { compileError: c.timedOut ? "Compilation timed out" : c.stderr.trim() || `The compiler stopped with exit code ${c.code}` };
-      proc = await runProcess("java", ["-Xmx512m", "-cp", dir, "Main", file("in.txt", javaInput(p, cases)), out], dir, RUN_LIMIT_MS);
+      proc = await runProcess("java", [`-Xmx${MEMORY_MB}m`, "-XX:+UseSerialGC", "-cp", dir, "Main", file("in.txt", javaInput(p, cases)), out], dir, RUN_LIMIT_MS);
     } else {
       const input = file("in.json", JSON.stringify({ spec: specOf(p), cases }));
       if (language === "python") {
         proc = await runProcess(python, [file("harness.py", PY_HARNESS), file("solution.txt", code), input, out], dir, RUN_LIMIT_MS);
       } else {
         proc = await runProcess(process.execPath,
-          ["--max-old-space-size=512", file("harness.js", JS_HARNESS), file("solution.txt", code), input, out, path.join(__dirname, "nodes.js")], dir, RUN_LIMIT_MS);
+          [`--max-old-space-size=${MEMORY_MB}`, file("harness.js", JS_HARNESS), file("solution.txt", code), input, out, path.join(__dirname, "nodes.js")], dir, RUN_LIMIT_MS);
       }
     }
+    endLeftovers();
     const results = [];
     for (const line of fs.readFileSync(out, "utf8").split("\n")) {
       if (!line) continue;
@@ -94,6 +136,7 @@ async function execute(p, language, code, cases) {
     if (results[0] && results[0].c) return { compileError: results[0].c };
     return { results, timedOut: proc.timedOut, stderr: proc.stderr.trim() };
   } finally {
+    endLeftovers();
     try {
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     } catch {

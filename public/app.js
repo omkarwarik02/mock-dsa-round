@@ -30,8 +30,9 @@ async function api(route, body) {
       body: JSON.stringify(body),
     });
   } catch {
-    throw new Error("The server is not reachable. Check that start.bat is still running.");
+    throw new Error(catalog && catalog.online ? "The server is not reachable. Try again in a minute." : "The server is not reachable. Check that start.bat is still running.");
   }
+  if (res.status === 401) location.reload(); // the login has ended; the round is saved in this browser
   const data = await res.json();
   if (!res.ok) throw new Error(data.error);
   return data;
@@ -134,8 +135,14 @@ const matches = (q) =>
 
 async function loadCatalog() {
   catalog = await api("catalog", {});
+  $("logout").hidden = !catalog.online;
   buildPicker();
 }
+
+$("logout").onclick = async () => {
+  await api("logout", {});
+  location.reload();
+};
 
 function buildPicker() {
   const chip = (group, value, label, type) => {
