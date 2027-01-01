@@ -1,0 +1,11 @@
+{
+  "name": "mock-dsa-round",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Timed mock DSA interview: two problems, 30 minutes each",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js --open",
+    "test": "node test.js"
+  }
+}

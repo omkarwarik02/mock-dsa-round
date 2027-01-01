@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock DSA Round</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main id="home" hidden>
+  <div class="hero">
+    <div>
+      <h1>Mock DSA Round</h1>
+      <p class="lead">Practise a coding interview under real time pressure. Choose what to train, then solve two questions in one hour.</p>
+      <p class="hero-links"><a class="btn big" href="#learn">Learn the patterns</a> <a class="btn big" href="#learn/complexity">Time and space complexity</a></p>
+    </div>
+    <p class="clocks" aria-hidden="true"><span>30:00</span><span>30:00</span></p>
+  </div>
+
+  <div class="layout">
+    <form id="picker" aria-label="Choose questions">
+      <div class="basics">
+        <fieldset>
+          <legend>Difficulty</legend>
+          <div class="chips" id="difficulties"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Question list</legend>
+          <div class="chips" id="lists"></div>
+        </fieldset>
+      </div>
+      <fieldset>
+        <legend>Patterns</legend>
+        <div class="chips" id="patterns"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Topics</legend>
+        <div class="chips" id="topics"></div>
+      </fieldset>
+    </form>
+
+    <aside class="setup">
+      <section id="newRound">
+        <h2>Your round</h2>
+        <dl>
+          <dt>Difficulty</dt><dd id="chosenDifficulty"></dd>
+          <dt>List</dt><dd id="chosenList"></dd>
+          <dt>Focus</dt><dd id="chosenFocus"></dd>
+        </dl>
+        <p id="matchCount" aria-live="polite"></p>
+        <button id="start" class="btn primary big">Start round</button>
+        <button id="clear" class="btn big" hidden>Clear patterns and topics</button>
+      </section>
+      <section id="resumeCard" hidden>
+        <h2>Round paused</h2>
+        <ul id="pausedList" class="left-list"></ul>
+        <button id="resumeHome" class="btn primary big">Resume round</button>
+        <button id="abortHome" class="btn danger big">Abort round</button>
+      </section>
+      <p id="homeError" class="error-text" role="alert"></p>
+      <p id="homeStatus" role="status"></p>
+    </aside>
+  </div>
+
+  <section>
+    <h2>How a round works</h2>
+    <dl class="how">
+      <div><dt>Two clocks</dt><dd>Each question has its own 30 minutes. Only the clock of the open question runs, and you can switch at any time.</dd></div>
+      <div><dt>Time up</dt><dd>At zero, your current code is submitted and that question locks.</dd></div>
+      <div><dt>Pause</dt><dd>Pausing stops both clocks and hides the questions. Your code is kept, even if you close the page.</dd></div>
+      <div><dt>Leaving</dt><dd>If you close or reload the page without pausing, the clock keeps running.</dd></div>
+      <div><dt>How to solve</dt><dd>Opens the guide for the current question. The clock keeps running, and the result notes that you opened it.</dd></div>
+      <div><dt>End round</dt><dd>Finishes early, saves the result and shows the solutions.</dd></div>
+      <div><dt>Abort round</dt><dd>Deletes the round. Nothing is saved and no solutions are shown.</dd></div>
+    </dl>
+  </section>
+
+  <section id="history" hidden>
+    <h2>Past rounds</h2>
+    <p id="record"></p>
+    <div class="table">
+      <table>
+        <thead><tr><th>Date</th><th>Question 1</th><th>Question 2</th><th>Solved</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div id="round" hidden>
+  <header>
+    <nav id="tabs" aria-label="Problems"></nav>
+    <div class="actions">
+      <button id="run" class="btn" title="Ctrl + '">Run</button>
+      <button id="submit" class="btn green" title="Ctrl + Enter">Submit</button>
+    </div>
+    <div class="right">
+      <span class="total">Round <b id="total"></b></span>
+      <button id="pause" class="btn">Pause</button>
+      <button id="abort" class="btn danger">Abort</button>
+      <button id="finish" class="btn">End round</button>
+    </div>
+  </header>
+  <section id="paused" hidden>
+    <h1>Round paused</h1>
+    <p class="lead">Both clocks are stopped. The questions stay hidden until you resume.</p>
+    <button id="resume" class="btn primary big">Resume round</button>
+    <button id="leave" class="btn big">Go to start page</button>
+  </section>
+  <div id="work">
+    <section class="panel" id="left">
+      <div class="panel-head" role="tablist">
+        <button data-left="description" class="tab on">Description</button>
+        <button data-left="submissions" class="tab">Submissions</button>
+        <button id="guide" class="tab push guide">How to solve</button>
+      </div>
+      <div class="scroll" id="description"></div>
+      <div class="scroll" id="submissions" hidden></div>
+    </section>
+    <div class="split v" data-split="x" title="Drag to resize"></div>
+    <div id="rightCol">
+      <section class="panel" id="codePanel">
+        <div class="panel-head">
+          <select id="language" aria-label="Language"></select>
+          <span id="locked" class="locked" hidden>Time is up. This problem is locked.</span>
+          <button id="reset" class="tab push">Reset code</button>
+        </div>
+        <div id="editor"></div>
+      </section>
+      <div class="split h" data-split="y" title="Drag to resize"></div>
+      <section class="panel" id="console">
+        <div class="panel-head">
+          <button data-console="testcase" class="tab on">Testcase</button>
+          <button data-console="result" class="tab">Test Result</button>
+        </div>
+        <div class="scroll" id="testcase"></div>
+        <div class="scroll" id="result" hidden aria-live="polite"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div id="learn" hidden>
+  <div class="learn-bar">
+    <button id="learnBack" class="btn"></button>
+    <span id="learnClock"></span>
+    <nav id="learnNav" aria-label="Learn">
+      <a href="#learn">Patterns</a>
+      <a href="#learn/questions">Questions</a>
+      <a href="#learn/complexity">Complexity</a>
+    </nav>
+  </div>
+  <main id="learnPage"></main>
+</div>
+
+<main id="summary" class="page" hidden>
+  <h1>Round complete</h1>
+  <p class="lead" id="score"></p>
+  <div id="reviews"></div>
+  <button id="again" class="btn primary big">Back to start</button>
+</main>
+
+<dialog id="confirm" aria-labelledby="confirmText">
+  <p id="confirmText"></p>
+  <form method="dialog">
+    <button class="btn" value="no" id="confirmNo">Cancel</button>
+    <button class="btn primary" value="yes" id="confirmYes"></button>
+  </form>
+</dialog>
+
+<script src="editor.js"></script>
+<script src="complexity.js"></script>
+<script src="learn.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
